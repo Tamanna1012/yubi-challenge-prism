@@ -33,32 +33,32 @@ A CLI (`run`, `sample`, `value`) with CSV in and out. Each row shows its interva
 ## 5. Invariants, Concurrency & Edge Conditions
 **Invariants (all tested):** positive, finite outputs; lo ≤ point ≤ hi; intervals nested across levels; spread coverage ⇔ price coverage; deterministic given a seed; batch result equals single-bond result; an unsupported bound becomes an explicit unbounded interval, never a fake finite one. The engine is immutable after `fit`, so concurrent `value` calls are safe.
 
-**Edge and adversarial cases tested:** zero-coupon, maturity tomorrow, month-end maturities, stubs; NaN, negative or absurd prices; 30% fat-finger prints; 10% poisoned marks; 20-bond markets; unseen sectors and issuers; extreme shift weights; stress regime (+75 bp curve, 1.7× spreads); malformed CSV rows.
+**Edge and adversarial cases tested:** zero-coupon, maturity tomorrow, month-end maturities; NaN or absurd prices; 30% fat-finger prints; 10% poisoned marks; 20-bond markets; unseen sectors and issuers; stress regime; malformed CSV rows.
 
 ## 6. Empirical Benchmarks
-Synthetic INR markets with known truth (~1,400 bonds, 320 issuers, ~30% traded); illiquid bonds only; 3 fresh seeds per regime; Windows laptop, Python 3.12.
+Synthetic INR markets with known truth (~1,400 bonds, 320 issuers, ~30% traded); illiquid bonds only; 5 fresh seeds per regime (~5,000 bonds each); Python 3.12.
 
 | | Normal | Stress |
 |---|---|---|
-| Spread MAE, PRISM | **36.1 bp** | **60.3 bp** |
-| … without issuer pooling | 42.8 bp | 72.2 bp |
-| … matrix-pricing baseline | 49.3 bp | 83.7 bp |
-| 90% coverage | **90.3%** | **91.3%** |
-| Median 90% width | 144 bp | 247 bp |
-| Latency p50 / p99 | 2.1 / 3.2 ms | 2.3 / 3.6 ms |
+| Spread MAE, PRISM | **36.9 bp** | **61.2 bp** |
+| … without issuer pooling | 43.6 bp | 73.4 bp |
+| … matrix-pricing baseline | 51.4 bp | 87.3 bp |
+| 90% coverage (95% Wilson CI) | **91.1%** [90.3, 91.9] | **91.3%** [90.5, 92.0] |
+| 90% coverage, BBB bucket | 89.8% [87.7, 91.6] | 90.9% [88.9, 92.5] |
+| Latency p50 / p99 | 2.6 / 3.2 ms | 2.0 / 3.1 ms |
 
-Coverage tracks nominal from 10% to 95% (`docs/images/calibration.png`). **Honest finding:** shift-weighting barely changes coverage here, because σ(x) already absorbs most of the shift; I keep it because it carries the guarantee.
+Coverage tracks nominal from 10% to 95% and holds in every rating bucket. `prism backtest` validates **without ground truth** (usable on real data): hiding 20% of traded bonds gives 89.0% coverage [84.6, 92.3] at 90%. **Honest finding:** shift-weighting barely changes coverage here; I keep it for the guarantee.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 - Split conformal trades data efficiency for a clean guarantee; CV+ would reuse all data at about 5× fit cost.
-- The guarantee is marginal, not per bond; the grade flags weak cases.
-- Synthetic ground truth is the only way to measure coverage; on real data, back-test against later trade prints.
+- The guarantee is marginal, not per bond; per-bucket checks and grades flag weak cases.
+- CI (GitHub Actions) rebuilds the image, enforces the 3-minute run and runs all tests in the container.
 
-**At 10× scale** (100k bonds), GBM fitting and Python per-bond pricing loops become the bottleneck. Remedies: histogram GBMs, pricing vectorised on padded cash-flow tensors, refits sharded by sector, and an intraday calibrator refresh with nightly model refits.
+**At 10× scale** (100k bonds), GBM fitting and per-bond pricing loops bottleneck. Remedies: histogram GBMs, vectorised cash-flow tensors, refits sharded by sector, intraday calibrator refresh.
 
 ## 8. AI Assistance Audit Log
 **Tools:** Claude (Anthropic) via Claude Code, used for scaffolding, code generation, tests and drafting docs. All design choices were reviewed and are defended by me.
 
 **Flaws the AI introduced, caught and fixed:**
-1. **Yield convention bug:** the first yield function discounted with ACT/365 year fractions, `(1+y/f)^(f·t)`. The test `test_par_bond_prices_at_par_on_coupon_date` failed: a par bond priced at 100.008, not 100. *Diagnosis:* street yield counts time in coupon periods. *Fix:* exponent w + k, where w is the remaining fraction of the notional period.
-2. **Enum crash:** `rng.choice(list(DayCount))` stringified members to their *names*, not valid values. *Fix:* sample an index.
+1. **Yield convention bug:** the first yield function discounted with ACT/365 year fractions, `(1+y/f)^(f·t)`. A test caught a par bond pricing at 100.008. *Fix:* street yield counts coupon periods: exponent w + k.
+2. **Incomplete lockfile:** it missed `cloudpickle` (needed by joblib); CI showed the container crashing on import. *Fix:* pinned it; `test_lockfile.py` now fails on any unpinned dependency.

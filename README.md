@@ -5,7 +5,7 @@
 
 PRISM prices corporate bonds that **do not trade**. For each one it gives a fair price *and* a confidence interval that comes with a **finite-sample coverage guarantee**: a 90% interval contains the true value about 90% of the time on bonds the engine has never seen.
 
-![python](https://img.shields.io/badge/python-3.12-blue) ![tests](https://img.shields.io/badge/tests-88%20passing-brightgreen) ![run](https://img.shields.io/badge/one--command%20run-%3C%201%20min-success) ![deps](https://img.shields.io/badge/dependencies-fully%20pinned-informational)
+[![ci](https://github.com/Tamanna1012/yubi-challenge-prism/actions/workflows/ci.yml/badge.svg)](https://github.com/Tamanna1012/yubi-challenge-prism/actions/workflows/ci.yml) ![python](https://img.shields.io/badge/python-3.12-blue) ![tests](https://img.shields.io/badge/tests-93%20passing-brightgreen) ![run](https://img.shields.io/badge/one--command%20run-%3C%201%20min-success) ![deps](https://img.shields.io/badge/dependencies-fully%20pinned-informational)
 
 ---
 
@@ -15,7 +15,7 @@ PRISM prices corporate bonds that **do not trade**. For each one it gives a fair
 make run
 ```
 
-That one command builds the Docker image and runs the end-to-end benchmark. It generates fresh out-of-sample markets, fits the model, values every illiquid bond, scores the results against ground truth and writes the report and charts to `./output`. It takes about 45-70 s.
+That one command builds the Docker image and runs the end-to-end benchmark. It generates fresh out-of-sample markets, fits the model, values every illiquid bond, scores the results against ground truth and writes the report and charts to `./output`. It takes about 1 minute. The same command is run on every push by [GitHub Actions](.github/workflows/ci.yml) on a clean Linux machine, which also enforces the 3-minute limit and runs the full test suite inside the container.
 
 Without Make:
 
@@ -28,7 +28,7 @@ Without Docker (Python 3.12):
 ```bash
 pip install --no-deps -r requirements.lock
 PYTHONPATH=src python -m prism run          # benchmark
-python -m pytest                            # 88 invariant / edge-case / adversarial tests
+python -m pytest                            # 93 invariant / edge-case / adversarial tests
 ```
 
 To value **your own** bonds, fill in a CSV and leave `clean_price` blank for the bonds you want marked:
@@ -91,17 +91,18 @@ Each row is an untraded bond. The blue bar is PRISM's 90% range, the tick is its
 
 ---
 
-## Results (illiquid bonds only, 3 fresh markets per regime)
+## Results (illiquid bonds only, 5 fresh markets per regime, ~5,000 bonds each)
 
 | | Normal market | Stress market |
 |---|---|---|
-| **Spread error: PRISM** | **36.1 bp** | **60.3 bp** |
-| Spread error: matrix pricing (industry baseline) | 49.3 bp | 83.7 bp |
-| Improvement over baseline | **-27%** | **-28%** |
-| **90% interval: empirical coverage** | **90.3%** | **91.3%** |
-| Median 90% interval width | 144 bp | 247 bp |
-| Single-bond valuation latency p50 / p99 | 2.1 / 3.2 ms | 2.3 / 3.6 ms |
-| Batch throughput | ~6,900 bonds/s | ~4,300 bonds/s |
+| **Spread error: PRISM** | **36.9 bp** | **61.2 bp** |
+| Spread error: without issuer pooling | 43.6 bp | 73.4 bp |
+| Spread error: matrix pricing (industry baseline) | 51.4 bp | 87.3 bp |
+| Improvement over baseline | **-28%** | **-30%** |
+| **90% interval coverage** (95% Wilson CI) | **91.1%** [90.3, 91.9] | **91.3%** [90.5, 92.0] |
+| Median 90% interval width | 157 bp | 254 bp |
+| Single-bond valuation latency p50 / p99 | 2.6 / 3.2 ms | 2.0 / 3.1 ms |
+| Batch throughput | ~7,200 bonds/s | ~7,400 bonds/s |
 
 <p align="center">
   <img src="docs/images/calibration.png" width="48%" alt="Calibration curve" />
@@ -109,6 +110,30 @@ Each row is an untraded bond. The blue bar is PRISM's 90% range, the tick is its
 </p>
 
 The calibration curve sits on the diagonal at every confidence level from 10% to 95%. Under stress the intervals **widen automatically**; coverage does not collapse. Full table: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+### Coverage holds for every credit bucket, not just on average
+
+Conformal guarantees are *marginal* (on average over all bonds), so a model could hit 90% overall while failing on risky paper. PRISM is checked per rating bucket (90% intervals, pooled over 5 seeds):
+
+| Rating bucket | Normal | Stress |
+|---|---|---|
+| AAA to AA- | 91.1% [89.9, 92.2] | 90.6% [89.3, 91.7] |
+| A+ to A- | 91.9% [90.5, 93.1] | 92.5% [91.2, 93.7] |
+| BBB+ to BBB- | 89.8% [87.7, 91.6] | 90.9% [88.9, 92.5] |
+
+### Validation on observed prices only (works on real data)
+
+Ground truth exists only in simulation. For real market data, `prism backtest` hides a random 20% of the bonds that *did* trade, values them from the remaining marks and scores the intervals against the hidden prices:
+
+```bash
+PYTHONPATH=src python -m prism backtest --market data/sample/market.csv
+```
+
+| Nominal | Coverage of hidden marks | 95% Wilson CI |
+|---|---|---|
+| 80% | 84.3% | [79.3, 88.3] |
+| 90% | 89.0% | [84.6, 92.3] |
+| 95% | 94.9% | [91.5, 97.0] |
 
 ---
 
@@ -164,6 +189,7 @@ yubi-challenge-prism/
 ├── Makefile             make run | demo | test | local | sample
 ├── pyproject.toml       package + pinned dependencies
 ├── requirements.lock    full transitive lockfile
+├── .github/workflows/   CI: Docker build, 3-min run limit, tests, demo
 ├── src/prism/
 │   ├── conventions.py   day counts, schedules
 │   ├── curve.py         Nelson-Siegel curve
@@ -177,8 +203,8 @@ yubi-challenge-prism/
 │   ├── report.py        tables + charts
 │   ├── demo.py          guided demo + interval chart
 │   ├── io_csv.py        CSV in/out
-│   └── __main__.py      CLI: run | demo | sample | value
-├── tests/               88 tests: conventions, pricing, conformal, invariants, adversarial, I/O
+│   └── __main__.py      CLI: run | demo | backtest | sample | value
+├── tests/               93 tests: conventions, pricing, conformal, invariants, adversarial, backtest, lockfile, I/O
 ├── data/sample/         sample market (blank price = illiquid) + ground truth
 └── docs/                benchmark report and charts
 ```
@@ -197,4 +223,6 @@ python -m pytest     # locally
 | `test_conformal.py` | equals textbook split conformal, monotone in α, empirical guarantee on heavy-tailed data |
 | `test_engine_invariants.py` | positivity, nesting, exact price mapping, determinism, batch = single, coverage on fresh markets |
 | `test_adversarial.py` | 30% fat-finger prints, poisoned marks, corrupt prices, tiny markets, unseen sectors and issuers, extreme shift, stress regime |
+| `test_backtest.py` | real-data backtest protocol, Wilson intervals |
+| `test_lockfile.py` | every dependency pinned exactly; lockfile closed under dependencies |
 | `test_io_cli.py` | CSV round trip, CLI end to end, malformed-row error messages |
