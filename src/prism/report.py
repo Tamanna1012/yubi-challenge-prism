@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .evaluate import CURVE_LEVELS
+from .evaluate import CURVE_LEVELS, wilson
 
 SUMMARY_KEYS = [
     ("mae_bps", "Spread MAE, PRISM (bps)"),
@@ -39,11 +39,25 @@ def aggregate(results: list[dict]) -> dict:
             agg[key] = {str(lv): float(np.mean([r[key][lv] for r in rs])) for lv in CURVE_LEVELS.tolist()}
         agg["n_runs"] = len(rs)
         agg["n_illiquid_per_run"] = float(np.mean([r["n_illiquid"] for r in rs]))
+        hits, n = sum(r["cov90_hits"] for r in rs), sum(r["n_illiquid"] for r in rs)
+        agg["cov90_pooled"] = {"hits": hits, "n": n, "rate": hits / n, "ci95": wilson(hits, n)}
+        groups = {}
+        for r in rs:
+            for g, (h, m) in r["cov90_by_rating"].items():
+                gh, gm = groups.get(g, (0, 0))
+                groups[g] = (gh + h, gm + m)
+        agg["cov90_by_rating"] = {g: {"hits": h, "n": m, "rate": h / m if m else float("nan"),
+                                      "ci95": wilson(h, m)} for g, (h, m) in groups.items()}
         out[regime] = agg
     return out
 
 
-def write_markdown(agg: dict, path: Path, seeds: list[int]) -> None:
+def _pct_ci(d) -> str:
+    lo, hi = d["ci95"]
+    return f"{d['rate']:.1%} [{lo:.1%}, {hi:.1%}] (n={d['n']})"
+
+
+def write_markdown(agg: dict, path: Path, seeds: list[int], backtest: dict | None = None) -> None:
     lines = ["# PRISM benchmark report", "",
              f"Seeds: {seeds}. Every seed is a fresh, out-of-sample synthetic market; "
              "metrics are computed on the **illiquid** bonds only, against the simulator's ground truth.", ""]
@@ -64,6 +78,20 @@ def write_markdown(agg: dict, path: Path, seeds: list[int]) -> None:
         for rg in regimes:
             cells += [f"{agg[rg]['coverage_weighted'][str(lv)]:.3f}", f"{agg[rg]['coverage_unweighted'][str(lv)]:.3f}"]
         lines.append(f"| {lv:.2f} | " + " | ".join(cells) + " |")
+    lines += ["", "## 90% coverage with 95% Wilson confidence interval (pooled over seeds)", "",
+              "| Group | " + " | ".join(regimes) + " |", "|---|" + "---|" * len(regimes),
+              "| All illiquid bonds | " + " | ".join(_pct_ci(agg[rg]["cov90_pooled"]) for rg in regimes) + " |"]
+    for g in agg[regimes[0]]["cov90_by_rating"]:
+        lines.append(f"| {g} | " + " | ".join(_pct_ci(agg[rg]["cov90_by_rating"][g]) for rg in regimes) + " |")
+    if backtest:
+        lines += ["", "## Backtest on observed marks only (no ground truth needed; runs on real data)", "",
+                  f"{backtest['n_splits']} random splits, 20% of traded bonds hidden each time, "
+                  f"{backtest['n_scored']} hidden marks scored. Price MAE {backtest['mae_price']:.3f}, "
+                  f"spread MAE {backtest['mae_bps']:.1f} bp.", "",
+                  "| Nominal | Coverage of hidden marks | 95% Wilson CI |", "|---|---|---|"]
+        for lv, c in backtest["coverage"].items():
+            lo, hi = backtest["coverage_ci95"][lv]
+            lines.append(f"| {float(lv):.2f} | {c:.1%} | [{lo:.1%}, {hi:.1%}] |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
