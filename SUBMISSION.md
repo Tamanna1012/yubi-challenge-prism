@@ -1,7 +1,11 @@
 **Submission Header:** Problem 2 – Illiquid Asset Valuation & Uncertainty Calibration (PRISM)
-**Candidate Name:** Tamanna `<FULL NAME>`
-**Institution & Roll Identifier:** VIT Vellore | `<ROLL NUMBER>`
+
+**Candidate Name:** Tamanna
+
+**Institution & Roll Identifier:** VIT Vellore | 23BCE0068
+
 **GitHub Repository Link:** https://github.com/Tamanna1012/yubi-challenge-prism
+
 **Target Commit Hash:** given in the submission form (a commit cannot contain its own hash)
 
 ## 1. Problem Definition
