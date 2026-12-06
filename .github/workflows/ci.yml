@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    name: Docker build + one-command run + full test suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (pinned lockfile)
+        run: docker build -t prism:1.0.0 .
+
+      - name: One-command run (must finish within 3 minutes)
+        run: |
+          mkdir -p output && chmod 777 output
+          start=$(date +%s)
+          timeout 180 docker run --rm -v "$PWD/output:/app/output" prism:1.0.0
+          echo "run took $(( $(date +%s) - start ))s"
+          test -s output/report.json && test -s output/calibration.png
+
+      - name: Invariant, edge-case and adversarial tests
+        run: docker run --rm --entrypoint python prism:1.0.0 -m pytest
+
+      - name: Demo
+        run: docker run --rm -v "$PWD/output:/app/output" prism:1.0.0 demo --pause 0 --out /app/output
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-output
+          path: output/
