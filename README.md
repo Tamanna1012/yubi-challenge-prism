@@ -5,7 +5,7 @@
 
 PRISM prices corporate bonds that **do not trade**. For each one it gives a fair price *and* a confidence interval that comes with a **finite-sample coverage guarantee**: a 90% interval contains the true value about 90% of the time on bonds the engine has never seen.
 
-![python](https://img.shields.io/badge/python-3.12-blue) ![tests](https://img.shields.io/badge/tests-87%20passing-brightgreen) ![run](https://img.shields.io/badge/one--command%20run-%3C%201%20min-success) ![deps](https://img.shields.io/badge/dependencies-fully%20pinned-informational)
+![python](https://img.shields.io/badge/python-3.12-blue) ![tests](https://img.shields.io/badge/tests-88%20passing-brightgreen) ![run](https://img.shields.io/badge/one--command%20run-%3C%201%20min-success) ![deps](https://img.shields.io/badge/dependencies-fully%20pinned-informational)
 
 ---
 
@@ -28,7 +28,7 @@ Without Docker (Python 3.12):
 ```bash
 pip install --no-deps -r requirements.lock
 PYTHONPATH=src python -m prism run          # benchmark
-python -m pytest                            # 87 invariant / edge-case / adversarial tests
+python -m pytest                            # 88 invariant / edge-case / adversarial tests
 ```
 
 To value **your own** bonds, fill in a CSV and leave `clean_price` blank for the bonds you want marked:
@@ -36,6 +36,58 @@ To value **your own** bonds, fill in a CSV and leave `clean_price` blank for the
 ```bash
 PYTHONPATH=src python -m prism value --market data/sample/market.csv --out output/valuations.csv
 ```
+
+---
+
+## Live demo
+
+```bash
+make demo                                   # or: PYTHONPATH=src python -m prism demo
+```
+
+The demo loads a market the engine has never seen and hides the true prices. It learns only from the bonds that traded, prices the ones that did not, and then reveals the truth. This is the real output (seed 2026):
+
+```text
+=== PRISM live demo: valuing bonds that never trade ===
+
+Step 1  Market loaded: 1459 bonds from 320 issuers (seed 2026)
+        407 traded today (have a price) | 1052 did NOT trade (need a price)
+
+Step 2  Learning from the traded bonds ...
+        done in 2.3s  (train 244, calibration 163)
+
+Step 3  Pricing bonds that never traded (true price hidden from the engine):
+
+Bond        Rating Sector           Yrs | PRISM price         90% range |    TRUE  in range?
+--------------------------------------------------------------------------------------------
+ISS0000-B0  AA+    PSU              1.5 |      100.08 [  99.38, 100.53] |  100.57  no
+ISS0009-B2  BBB+   PSU             14.8 |       92.27 [  68.80, 106.76] |   94.67  YES
+ISS0026-B0  AA-    Infrastructure   2.6 |      102.72 [ 101.44, 103.67] |  103.13  YES
+ISS0048-B5  AAA    Financials      13.2 |       94.65 [  91.70,  97.06] |   93.55  YES
+ISS0069-B3  A      Infrastructure   4.2 |       97.22 [  90.98, 100.66] |   98.31  YES
+ISS0090-B5  AA     Financials      12.3 |      113.98 [ 111.30, 116.09] |  113.86  YES
+ISS0129-B2  A+     NBFC             9.9 |       98.57 [  75.92, 109.42] |   97.95  YES
+ISS0164-B2  A      Infrastructure  14.8 |      103.01 [  92.59, 110.54] |  106.34  YES
+
+Step 4  Scoring ALL untraded bonds against the hidden truth ...
+        80% ranges contained the true price for 807/1052 bonds = 76.7%
+        90% ranges contained the true price for 967/1052 bonds = 91.9%
+        95% ranges contained the true price for 1015/1052 bonds = 96.5%
+        Median price error: 1.30 per 100 face
+        Confidence grades: A=79  B=261  C=712
+
+        Speed: 1052 bonds priced in 0.09s
+
+=== Demo complete ===
+```
+
+Note the one "no" in the table. A 90% range is *supposed* to miss about 1 bond in 10. A model that never misses is reporting ranges that are wider than they need to be.
+
+<p align="center">
+  <img src="docs/images/demo_intervals.png" width="70%" alt="90% ranges versus hidden true prices for 30 random untraded bonds" />
+</p>
+
+Each row is an untraded bond. The blue bar is PRISM's 90% range, the tick is its price and the dot is the hidden true price. The ranges are **narrow where PRISM has close comparables** (highly rated bonds, issuers with other traded bonds) and **wide where it doesn't**: long-dated BBB paper, or a single bond from an unknown issuer.
 
 ---
 
@@ -109,7 +161,7 @@ yubi-challenge-prism/
 ├── README.md            this file
 ├── SUBMISSION.md        technical write-up (challenge template)
 ├── Dockerfile           pinned python:3.12.8-slim image
-├── Makefile             make run | test | local | sample
+├── Makefile             make run | demo | test | local | sample
 ├── pyproject.toml       package + pinned dependencies
 ├── requirements.lock    full transitive lockfile
 ├── src/prism/
@@ -123,9 +175,10 @@ yubi-challenge-prism/
 │   ├── engine.py        ValuationEngine (fit / value)
 │   ├── evaluate.py      out-of-sample metrics
 │   ├── report.py        tables + charts
+│   ├── demo.py          guided demo + interval chart
 │   ├── io_csv.py        CSV in/out
-│   └── __main__.py      CLI: run | sample | value
-├── tests/               87 tests: conventions, pricing, conformal, invariants, adversarial, I/O
+│   └── __main__.py      CLI: run | demo | sample | value
+├── tests/               88 tests: conventions, pricing, conformal, invariants, adversarial, I/O
 ├── data/sample/         sample market (blank price = illiquid) + ground truth
 └── docs/                benchmark report and charts
 ```

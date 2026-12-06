@@ -1,6 +1,10 @@
 IMAGE ?= prism:1.0.0
 
-.PHONY: run build test local local-test sample clean
+.PHONY: run build test demo local local-test sample clean
+
+## Guided walkthrough: price untraded bonds, then reveal the hidden truth
+demo: build
+	docker run --rm -t -v "$(CURDIR)/output:/app/output" $(IMAGE) demo --out /app/output
 
 ## One command: build the image and run the end-to-end benchmark (writes ./output)
 run: build

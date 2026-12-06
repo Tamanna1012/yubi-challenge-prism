@@ -26,6 +26,13 @@ def test_cli_sample_then_value(tmp_path):
     assert rows and all(float(r["price_lo_90"]) <= float(r["clean_price"]) <= float(r["price_hi_90"]) for r in rows)
 
 
+def test_cli_demo_writes_transcript_and_chart(tmp_path):
+    assert main(["demo", "--seed", "5", "--pause", "0", "--out", str(tmp_path)]) == 0
+    text = (tmp_path / "demo.txt").read_text(encoding="utf-8")
+    assert "Demo complete" in text and "90% ranges contained" in text
+    assert (tmp_path / "demo_intervals.png").stat().st_size > 10_000
+
+
 def test_malformed_csv_reports_line(tmp_path):
     uni = generate_universe(MarketConfig(seed=3, n_issuers=10))
     path = tmp_path / "m.csv"

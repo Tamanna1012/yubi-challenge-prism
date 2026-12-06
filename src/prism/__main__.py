@@ -3,6 +3,7 @@
   python -m prism run       [--seeds 0 1 2] [--out output]   end-to-end benchmark (default)
   python -m prism sample    [--seed 42] [--out data/sample]   write a sample market CSV
   python -m prism value     --market FILE [--out FILE]        value the blank-price rows of FILE
+  python -m prism demo      [--seed 2026] [--pause 0.3]       guided walkthrough, truth revealed
 """
 from __future__ import annotations
 
@@ -78,6 +79,13 @@ def cmd_value(args) -> int:
     return 0
 
 
+def cmd_demo(args) -> int:
+    from .demo import run_demo
+    run_demo(Path(args.out), seed=args.seed, pause=args.pause)
+    print(f"saved {Path(args.out) / 'demo.txt'} and {Path(args.out) / 'demo_intervals.png'}")
+    return 0
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -94,10 +102,14 @@ def main(argv=None) -> int:
     v.add_argument("--market", required=True)
     v.add_argument("--out", default="output/valuations.csv")
     v.add_argument("--settle", default="2026-12-04")
+    d = sub.add_parser("demo", help="guided walkthrough with the hidden truth revealed")
+    d.add_argument("--seed", type=int, default=2026)
+    d.add_argument("--out", default="output")
+    d.add_argument("--pause", type=float, default=0.3, help="seconds between lines (0 = instant)")
     args = ap.parse_args(argv)
     if args.cmd is None:
         args = ap.parse_args(["run", *(argv or [])])
-    return {"run": cmd_run, "sample": cmd_sample, "value": cmd_value}[args.cmd](args)
+    return {"run": cmd_run, "sample": cmd_sample, "value": cmd_value, "demo": cmd_demo}[args.cmd](args)
 
 
 if __name__ == "__main__":
